@@ -21,6 +21,8 @@ import com.example.myoutfit.data.repository.SocialRepository
 import com.example.myoutfit.data.repository.SocialRepositoryImpl
 import com.example.myoutfit.data.repository.WishlistRepository
 import com.example.myoutfit.data.repository.WishlistRepositoryImpl
+import com.example.myoutfit.domain.shop.NearbyStoreService
+import com.example.myoutfit.domain.shop.OpenStreetMapStoreService
 
 class MyOutfitApplication : Application(), ImageLoaderFactory {
     val database: MyOutfitDatabase by lazy { MyOutfitDatabase.getDatabase(this) }
@@ -31,6 +33,7 @@ class MyOutfitApplication : Application(), ImageLoaderFactory {
     val wishlistRepository: WishlistRepository by lazy { WishlistRepositoryImpl(database.wishlistDao()) }
     val userPreferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepositoryImpl(this) }
     val backupManager: BackupManager by lazy { BackupManager(this, database, userPreferencesRepository) }
+    val nearbyStoreService: NearbyStoreService by lazy { OpenStreetMapStoreService() }
 
     // Capa de Red Social Descentralizada / Autohospedada ("BeReal de Outfits" en Debian)
     val socialSessionManager: SocialSessionManager by lazy { SocialSessionManager(this) }

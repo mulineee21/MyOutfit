@@ -1,66 +1,40 @@
-# 🎉 MyOutfit v1.1.0 - Lista de Deseos con IA, Integración Compartir Enlace, Autocategorización y Copia de Seguridad Portátil
+# 🎉 MyOutfit v2.1.0 - Comercios Locales Cercanos, Tiendas Online y Rediseño Editorial
 
-¡Segunda versión oficial de **MyOutfit**! Desarrollada por **Joel Molina** ([@mulineee21](https://github.com/mulineee21)). Esta actualización introduce funciones muy solicitadas: una **Lista de Deseos inteligente** impulsada por IA, integración directa con el menú **Compartir de Android**, **autocategorización con IA** en el armario y un sistema integral de **Copia de Seguridad y Restauración (Exportar/Importar)** en formato `.zip` para facilitar el cambio de dispositivo.
-
----
-
-## ✨ Novedades principales en la v1.1.0
-
-### 🛍️ 1. Lista de Deseos Inteligente con IA (Wishlist)
-- **Añade prendas mediante enlace:** Pega cualquier enlace de producto de tiendas como **SHEIN, Amazon, Zara, ASOS**, entre otras.
-- **Extracción automática de metadatos:** Obtiene en segundo plano la fotografía oficial, el nombre del producto, el precio, la moneda y detecta la tienda de origen.
-- **Análisis de estilo con Gemini IA:** La IA analiza la prenda y genera automáticamente una descripción estilística, la categoría recomendada y etiquetas de estilo (*#gótico, #deporte, #casual, #aesthetic, #vintage, #elegante...*).
-- **Filtros rápidos:** Filtra tus deseos por tienda o por estilo de moda.
-- **Acceso directo y control:** Botón "Ver en tienda" para abrir el enlace original en tu navegador, opción de marcar prendas como compradas o eliminarlas.
-
-### 📲 2. Compartir enlaces directamente desde apps externas (Share Sheet)
-- **Integración nativa con Android:** Cuando encuentres una prenda en SHEIN, Amazon, AliExpress o cualquier navegador, simplemente pulsa **Compartir** y selecciona **MyOutfit**.
-- **Apertura automática:** La aplicación se abre directamente en la pestaña **Deseos**, pega el enlace recibido e inicia el análisis automático con IA sin que tengas que copiar y pegar manualmente.
-
-### 🤖 3. Autocategorización de Ropa con Gemini IA en el Armario
-- **Detección inteligente de prendas:** Al subir una foto desde la cámara o galería a tu Armario Digital, Gemini Vision analiza la imagen para sugerir la categoría adecuada (*Vestidos, Camisetas, Sudaderas, etc.*), el color predominante y etiquetas de estilo.
-- **Control total del usuario (Toggle On/Off):** Puedes activar o desactivar la categorización asistida por IA con un solo toque desde la barra superior del armario o en la configuración de la app.
-
-### 📦 4. Copia de Seguridad y Restauración Completa (Exportar & Importar ZIP)
-- **Migración sin esfuerzo entre teléfonos:** Exporta absolutamente todos tus datos en un único archivo `.zip` comprimido y portátil.
-- **Respaldo integral:**
-  - Todas las fotos de tu armario digital y lookbook en resolución completa.
-  - Base de datos completa: prendas, conjuntos guardados, historial del diario de outfits, favoritos, inspiraciones, lista de deseos y preferencias.
-- **Importación robusta:** Verificación de integridad del archivo, remapeo automático de identificadores y rutas locales de imagen para garantizar la coherencia relacional sin duplicados ni errores.
-- **Fácil acceso:** Botón de copia de seguridad disponible directamente en la barra superior de la pantalla principal.
+Nueva versión oficial de **MyOutfit**, desarrollada por **Joel Molina** ([@mulineee21](https://github.com/mulineee21)). Esta actualización estrena un **buscador de ropa enfocado en el comercio local cercano** (con tiendas online integradas en segundo plano) y renueva por completo la experiencia visual del **Armario Digital**, el **Lookbook de Inspiraciones** y el **Recomendador con IA**.
 
 ---
 
-## 🛠️ Mejoras Técnicas y Estabilidad
-- **Room Database v2:** Migración estructurada de base de datos para dar soporte a la entidad `WishlistItem` y nuevos campos de preferencias.
-- **Suite de Pruebas Unitarias:** Cobertura ampliada con 32 tests unitarios pasando exitosamente (`BackupManagerTest`, `WishlistViewModelTest`, `DigitalClosetViewModelTest`, etc.).
-- **Empaquetado Seguro:** Compilación firmada oficialmente con el mismo certificado y clave que la versión inicial (`keystore/myoutfit-joelmolina.jks`) y mismo logotipo/icono.
+## ✨ Novedades principales en la v2.1.0
+
+### 🏪 1. Buscador de Ropa: Comercio Local Primero + Tiendas Online
+- **Prioridad al comercio local cercano:** Busca cualquier prenda (por ejemplo *"botas negras"*, *"abrigo lana"* o *"bolso negro"*) y descubre primero las **zapaterías, boutiques, tiendas de ropa, vintage/2ª mano y deportes cercanos** a tu ubicación real usando OpenStreetMap (sin necesidad de claves de pago).
+- **Ranking inteligente local-first:** Detecta automáticamente el tipo de prenda que buscas y prioriza comercios locales independientes especializados cerca de ti, con filtro rápido **"Solo comercio local"**, distancia exacta, dirección, horarios y botón **"Cómo llegar"** en Google Maps.
+- **GPS o búsqueda manual por ciudad/barrio:** Usa tu ubicación actual o escribe cualquier ciudad, barrio o código postal con radio ajustable (`1 km`, `3 km`, `5 km`, `10 km`).
+- **Tiendas online en segundo plano:** Debajo de las opciones cercanas, accede con un toque a búsquedas ya preparadas en **Amazon, SHEIN, Zalando, Vinted, Zara, ASOS, El Corte Inglés y Google Shopping**.
+- **Hub Tiendas + Mis Deseos:** La 4ª pestaña integra de forma fluida **Buscar tiendas** y **Mis deseos**, permitiendo guardar cualquier tienda física o búsqueda online en tu Lista de Deseos y saltar desde cualquier deseo guardado directamente al buscador de tiendas.
+
+### 🎨 2. Rediseño Editorial del Recomendador con IA
+- **Tarjeta de estilista renovada:** Interfaz mucho más limpia, estilizada y atractiva para elegir tu plan del día, estilo deseado y activar la inspiración de tu Lookbook.
+- **Tarjetas de outfits recomendados mejoradas:** Presentación tipo editorial de las prendas seleccionadas de tu propio armario con mejor jerarquía visual, contraste y acciones rápidas para guardar, probar o registrar tu outfit.
+
+### 📸 3. Nueva experiencia al subir ropa e inspiraciones de famosos
+- **Subida guiada por tarjetas en Armario Digital y Lookbook:** Flujo visual renovado y más atractivo para añadir o editar prendas de tu armario y looks de inspiración, con tarjetas secundarias claras para fotografía, categoría, color, estilo y notas.
+
+---
+
+## 🛠️ Mejoras Técnicas y Calidad
+- **Suite de pruebas ampliada:** **58/58 tests unitarios** pasando, incluyendo cobertura completa del motor de búsqueda local/online (`ShopDiscoveryTest`), parser OpenStreetMap y ViewModel.
+- **Permisos de ubicación responsables:** Declaración de `ACCESS_COARSE_LOCATION` y `ACCESS_FINE_LOCATION` solicitados solo bajo demanda y con alternativa manual por ciudad.
+- **Empaquetado oficial firmado:** APK firmado con el certificado oficial de MyOutfit (`keystore/myoutfit-joelmolina.jks`) para actualizar directamente sobre versiones anteriores sin perder datos.
 
 ---
 
 ## 📱 Requisitos técnicos y compatibilidad
 - **Versión mínima:** Android 11 (API 30).
-- **Versión optimizada:** Android 15+ (API 37).
-- **Diseño:** Material Design 3 con modo oscuro adaptativo y animaciones fluidas con Jetpack Compose.
-- **Privacidad:** Almacenamiento 100% local en tu dispositivo con cifrado en reposo del sistema.
+- **Versión objetivo:** Android 17 / API 37.
+- **Diseño:** Material Design 3 con modo claro/oscuro adaptativo en Jetpack Compose.
 
 ---
 
 ## 📦 Archivos descargables
-- **`MyOutfit-JoelMolina-v1.1.0.apk`**: APK oficial firmado y listo para instalar en cualquier teléfono Android 11+.
-
----
-
-## 📜 Historial de versiones anteriores
-
-<details>
-<summary><b>Ver notas de la versión v1.0.0</b></summary>
-
-### 🎉 MyOutfit v1.0.0 - Tu Armario Digital & Estilista Personal con IA
-- Recomendador inteligente con Google Gemini IA y motor heurístico local offline.
-- Armario Digital privado con 14 categorías y almacenamiento interno seguro.
-- Lookbook de inspiración para almacenar referencias estéticas.
-- Diario de outfits con calificación de estrellas y gestión de favoritos.
-- Base de datos Room 100% local y Jetpack DataStore Preferences.
-
-</details>
+- **`MyOutfit-JoelMolina-v2.1.0.apk`**: APK oficial firmado y listo para instalar en cualquier dispositivo Android 11+.

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -116,7 +118,8 @@ fun WishlistScreen(
     viewModel: WishlistViewModel,
     modifier: Modifier = Modifier,
     initialSharedUrl: String? = null,
-    onOpenBackup: () -> Unit = {}
+    onOpenBackup: () -> Unit = {},
+    onSearchInStores: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -139,6 +142,7 @@ fun WishlistScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { viewModel.openAddDialog() },
@@ -200,7 +204,10 @@ fun WishlistScreen(
                             },
                             onMoveToCloset = { viewModel.setItemToMoveToCloset(item) },
                             onEdit = { viewModel.setItemToEdit(item) },
-                            onDelete = { viewModel.setItemToDelete(item) }
+                            onDelete = { viewModel.setItemToDelete(item) },
+                            onSearchInStores = onSearchInStores?.let { callback ->
+                                { callback(item.title) }
+                            }
                         )
                     }
                 }
@@ -456,7 +463,8 @@ private fun WishlistItemCard(
     onOpenLink: () -> Unit,
     onMoveToCloset: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onSearchInStores: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -594,6 +602,21 @@ private fun WishlistItemCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Search in nearby local & online stores
+                    if (onSearchInStores != null) {
+                        IconButton(
+                            onClick = onSearchInStores,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Storefront,
+                                contentDescription = "Buscar en comercios cercanos",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
                     // Open in Store button
                     if (item.productUrl.isNotBlank()) {
                         IconButton(

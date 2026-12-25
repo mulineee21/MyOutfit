@@ -31,8 +31,8 @@ android {
         applicationId = "com.joelmolina.myoutfit"
         minSdk = 30
         targetSdk = 37
-        versionCode = 4
-        versionName = "2.0"
+        versionCode = 5
+        versionName = "2.1.0"
 
         buildConfigField("String", "APP_AUTHOR", "\"Joel Molina\"")
         buildConfigField("String", "GEMINI_API_KEY", "\"${resolveBuildProp("GEMINI_API_KEY")}\"")

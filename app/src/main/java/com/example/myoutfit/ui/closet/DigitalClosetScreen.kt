@@ -5,7 +5,14 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,11 +40,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
@@ -44,7 +56,10 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsBackupRestore
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -54,10 +69,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -73,6 +93,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +101,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +112,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import coil.compose.AsyncImage
@@ -95,10 +122,22 @@ import com.example.myoutfit.data.local.entity.ClothingItem
 import com.example.myoutfit.ui.theme.MyOutfitTheme
 import com.example.myoutfit.util.UriUtils
 
-import androidx.compose.material.icons.filled.AccountCircle
-
 val PRESET_COLORS = listOf("Negro", "Blanco", "Gris", "Rojo", "Azul", "Verde", "Amarillo", "Rosa", "Beige", "Marrón")
 val PRESET_STYLE_TAGS = listOf("Gótico", "Colorido", "Casual", "Formal", "Streetwear", "Vintage", "Elegante", "Deportivo", "Minimalista")
+
+fun presetColorToComposeColor(colorName: String): Color = when (colorName.trim().lowercase()) {
+    "negro" -> Color(0xFF1E1E22)
+    "blanco" -> Color(0xFFF6F6F8)
+    "gris" -> Color(0xFF8E9199)
+    "rojo" -> Color(0xFFD63B40)
+    "azul" -> Color(0xFF2E6FD1)
+    "verde" -> Color(0xFF2E8B57)
+    "amarillo" -> Color(0xFFE9C440)
+    "rosa" -> Color(0xFFE667A1)
+    "beige" -> Color(0xFFD8C2A2)
+    "marrón", "marron" -> Color(0xFF7D4F30)
+    else -> Color(0xFF9C89B8)
+}
 
 fun ClothingCategory.getDisplayName(): String = this.displayName
 
@@ -566,24 +605,41 @@ fun AddClothingDialog(
     var customTagInput by remember { mutableStateOf("") }
 
     var description by remember { mutableStateOf("") }
+    var aiAutoFilledSummary by remember { mutableStateOf<String?>(null) }
 
-    val onImageChosen: (Uri) -> Unit = { uri ->
-        selectedImageUri = uri
-        if (isAiCategorizationEnabled) {
-            onCategorizeWithAi(uri) { cat, col, tags, desc ->
-                selectedCategory = cat
-                if (col.isNotBlank()) {
-                    selectedColor = col
-                    customColorInput = col
+    val runAiCategorization: (Uri) -> Unit = { uri ->
+        onCategorizeWithAi(uri) { cat, col, tags, desc ->
+            selectedCategory = cat
+            if (col.isNotBlank()) {
+                val matchedPreset = PRESET_COLORS.firstOrNull { it.equals(col.trim(), ignoreCase = true) }
+                if (matchedPreset != null) {
+                    selectedColor = matchedPreset
+                    customColorInput = ""
+                } else {
+                    selectedColor = col.trim()
+                    customColorInput = col.trim()
                 }
-                selectedStyleTags.clear()
-                selectedStyleTags.addAll(tags)
-                if (desc.isNotBlank()) description = desc
             }
+            selectedStyleTags.clear()
+            selectedStyleTags.addAll(tags)
+            if (desc.isNotBlank()) description = desc
+            val summaryParts = buildList {
+                add(cat.getDisplayName())
+                if (col.isNotBlank()) add(col.trim())
+                if (tags.isNotEmpty()) add("#${tags.first()}")
+            }
+            aiAutoFilledSummary = summaryParts.joinToString(" · ")
         }
     }
 
-    // Camera launcher
+    val onImageChosen: (Uri) -> Unit = { uri ->
+        selectedImageUri = uri
+        aiAutoFilledSummary = null
+        if (isAiCategorizationEnabled) {
+            runAiCategorization(uri)
+        }
+    }
+
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
@@ -592,7 +648,6 @@ fun AddClothingDialog(
         }
     }
 
-    // Gallery launcher
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -601,328 +656,74 @@ fun AddClothingDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Añadir Prenda al Armario",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    ClothingStudioModal(
+        title = "Nueva prenda",
+        saveLabel = "Guardar prenda",
+        imageModel = selectedImageUri,
+        hasPhoto = selectedImageUri != null,
+        selectedCategory = selectedCategory,
+        onSelectCategory = { selectedCategory = it },
+        selectedColor = selectedColor,
+        customColorInput = customColorInput,
+        onSelectPresetColor = { colorName ->
+            if (selectedColor.equals(colorName, ignoreCase = true)) {
+                selectedColor = ""
+            } else {
+                selectedColor = colorName
+                customColorInput = ""
+            }
+        },
+        onCustomColorChange = {
+            customColorInput = it
+            selectedColor = it
+        },
+        selectedStyleTags = selectedStyleTags,
+        customTagInput = customTagInput,
+        onCustomTagInputChange = { customTagInput = it },
+        onToggleTag = { tag ->
+            if (selectedStyleTags.contains(tag)) selectedStyleTags.remove(tag) else selectedStyleTags.add(tag)
+        },
+        onAddCustomTag = {
+            val trimmed = customTagInput.trim().removePrefix("#")
+            if (trimmed.isNotBlank() && selectedStyleTags.none { it.equals(trimmed, ignoreCase = true) }) {
+                selectedStyleTags.add(trimmed)
+                customTagInput = ""
+            }
+        },
+        description = description,
+        onDescriptionChange = { description = it },
+        onTakePhoto = {
+            val uri = UriUtils.createTempImageUri(context)
+            tempCameraUri = uri
+            cameraLauncher.launch(uri)
+        },
+        onPickGallery = {
+            galleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                // Photo Picker Section
-                Text(
-                    text = "Foto de la Prenda",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable {
-                            val uri = UriUtils.createTempImageUri(context)
-                            tempCameraUri = uri
-                            cameraLauncher.launch(uri)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (selectedImageUri != null) {
-                        AsyncImage(
-                            model = selectedImageUri,
-                            contentDescription = "Foto elegida",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.AddAPhoto,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Toca para tomar foto con la cámara",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val uri = UriUtils.createTempImageUri(context)
-                            tempCameraUri = uri
-                            cameraLauncher.launch(uri)
-                        }
-                    ) {
-                        Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cámara")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    ) {
-                        Icon(imageVector = Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Galería")
-                    }
-                }
-
-                // AI Categorization Option Card
-                Spacer(modifier = Modifier.height(14.dp))
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Categorizar con IA (Gemini)",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                            Switch(
-                                checked = isAiCategorizationEnabled,
-                                onCheckedChange = onToggleAiCategorization
-                            )
-                        }
-
-                        Text(
-                            text = if (isAiCategorizationEnabled)
-                                "Gemini detectará la categoría, color principal, estilos (#gótico, #deporte...) y detalles automáticamente."
-                            else
-                                "Autocategorización desactivada. Puedes elegir manualmente tus opciones.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        if (isAiCategorizationEnabled && selectedImageUri != null) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    selectedImageUri?.let { uri ->
-                                        onCategorizeWithAi(uri) { cat, col, tags, desc ->
-                                            selectedCategory = cat
-                                            if (col.isNotBlank()) {
-                                                selectedColor = col
-                                                customColorInput = col
-                                            }
-                                            selectedStyleTags.clear()
-                                            selectedStyleTags.addAll(tags)
-                                            if (desc.isNotBlank()) description = desc
-                                        }
-                                    }
-                                },
-                                enabled = !isAiCategorizing,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (isAiCategorizing) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(aiCategorizationMessage ?: "Analizando con Gemini...")
-                                } else {
-                                    Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("✨ Analizar foto con Gemini")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Category Selection
-                Text(
-                    text = "Categoría",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ClothingCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            label = { Text(cat.getDisplayName()) }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Color Selection
-                Text(
-                    text = "Color Principal",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PRESET_COLORS.forEach { colorName ->
-                        FilterChip(
-                            selected = selectedColor.equals(colorName, ignoreCase = true),
-                            onClick = {
-                                selectedColor = if (selectedColor.equals(colorName, ignoreCase = true)) "" else colorName
-                            },
-                            label = { Text(colorName) }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = customColorInput,
-                    onValueChange = {
-                        customColorInput = it
-                        selectedColor = it
-                    },
-                    label = { Text("Otro color o detalles") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Style Tags Selection
-                Text(
-                    text = "Etiquetas de Estilo",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PRESET_STYLE_TAGS.forEach { tag ->
-                        val isSelected = selectedStyleTags.contains(tag)
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                if (isSelected) selectedStyleTags.remove(tag) else selectedStyleTags.add(tag)
-                            },
-                            label = { Text("#$tag") }
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 6.dp)
-                ) {
-                    OutlinedTextField(
-                        value = customTagInput,
-                        onValueChange = { customTagInput = it },
-                        label = { Text("Añadir etiqueta de estilo") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
-                            if (customTagInput.isNotBlank() && !selectedStyleTags.contains(customTagInput.trim())) {
-                                selectedStyleTags.add(customTagInput.trim())
-                                customTagInput = ""
-                            }
-                        }
-                    ) {
-                        Icon(imageVector = Icons.Default.Add, contentDescription = "Añadir etiqueta")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Description Input
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Descripción o notas") },
-                    placeholder = { Text("ej. Camiseta de algodón, fit oversized") },
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 3
-                )
-            }
+        showAiSection = true,
+        isAiCategorizing = isAiCategorizing,
+        aiCategorizationMessage = aiCategorizationMessage,
+        isAiCategorizationEnabled = isAiCategorizationEnabled,
+        aiAutoFilledSummary = aiAutoFilledSummary,
+        onToggleAiCategorization = onToggleAiCategorization,
+        onTriggerAiCategorization = {
+            selectedImageUri?.let { runAiCategorization(it) }
         },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (selectedImageUri == null) {
-                        Toast.makeText(context, "Debes seleccionar o tomar una foto", Toast.LENGTH_SHORT).show()
-                    } else {
-                        val finalColor = selectedColor.ifEmpty { customColorInput }
-                        onSave(
-                            selectedImageUri,
-                            selectedCategory,
-                            finalColor,
-                            selectedStyleTags.toList(),
-                            description
-                        )
-                    }
-                }
-            ) {
-                Text("Guardar Prenda")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+        onDismiss = onDismiss,
+        onSaveClick = {
+            if (selectedImageUri == null) {
+                Toast.makeText(context, "Debes seleccionar o tomar una foto", Toast.LENGTH_SHORT).show()
+            } else {
+                val finalColor = selectedColor.ifEmpty { customColorInput }
+                onSave(
+                    selectedImageUri,
+                    selectedCategory,
+                    finalColor,
+                    selectedStyleTags.toList(),
+                    description
+                )
             }
         }
     )
@@ -955,7 +756,6 @@ fun EditClothingDialog(
 
     var description by remember { mutableStateOf(item.description) }
 
-    // Camera launcher
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
@@ -964,7 +764,6 @@ fun EditClothingDialog(
         }
     }
 
-    // Gallery launcher
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -973,230 +772,1255 @@ fun EditClothingDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Editar Prenda",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    ClothingStudioModal(
+        title = "Editar prenda",
+        saveLabel = "Guardar cambios",
+        imageModel = selectedImageUri ?: item.imagePath,
+        hasPhoto = true,
+        selectedCategory = selectedCategory,
+        onSelectCategory = { selectedCategory = it },
+        selectedColor = selectedColor,
+        customColorInput = customColorInput,
+        onSelectPresetColor = { colorName ->
+            if (selectedColor.equals(colorName, ignoreCase = true)) {
+                selectedColor = ""
+            } else {
+                selectedColor = colorName
+                customColorInput = ""
+            }
+        },
+        onCustomColorChange = {
+            customColorInput = it
+            if (it.isNotEmpty()) selectedColor = ""
+        },
+        selectedStyleTags = selectedStyleTags,
+        customTagInput = customTagInput,
+        onCustomTagInputChange = { customTagInput = it },
+        onToggleTag = { tag ->
+            if (selectedStyleTags.contains(tag)) selectedStyleTags.remove(tag) else selectedStyleTags.add(tag)
+        },
+        onAddCustomTag = {
+            val trimmed = customTagInput.trim().removePrefix("#")
+            if (trimmed.isNotBlank() && selectedStyleTags.none { it.equals(trimmed, ignoreCase = true) }) {
+                selectedStyleTags.add(trimmed)
+                customTagInput = ""
+            }
+        },
+        description = description,
+        onDescriptionChange = { description = it },
+        onTakePhoto = {
+            val uri = UriUtils.createTempImageUri(context)
+            tempCameraUri = uri
+            cameraLauncher.launch(uri)
+        },
+        onPickGallery = {
+            galleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                // Photo Preview
+        showAiSection = false,
+        isAiCategorizing = false,
+        aiCategorizationMessage = null,
+        isAiCategorizationEnabled = false,
+        aiAutoFilledSummary = null,
+        onToggleAiCategorization = {},
+        onTriggerAiCategorization = {},
+        onDismiss = onDismiss,
+        onSaveClick = {
+            val finalColor = selectedColor.ifEmpty { customColorInput }
+            onSave(
+                selectedImageUri,
+                selectedCategory,
+                finalColor,
+                selectedStyleTags.toList(),
+                description
+            )
+        }
+    )
+}
+
+private data class ClothingStepMeta(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClothingStudioModal(
+    title: String,
+    saveLabel: String,
+    imageModel: Any?,
+    hasPhoto: Boolean,
+    selectedCategory: ClothingCategory,
+    onSelectCategory: (ClothingCategory) -> Unit,
+    selectedColor: String,
+    customColorInput: String,
+    onSelectPresetColor: (String) -> Unit,
+    onCustomColorChange: (String) -> Unit,
+    selectedStyleTags: List<String>,
+    customTagInput: String,
+    onCustomTagInputChange: (String) -> Unit,
+    onToggleTag: (String) -> Unit,
+    onAddCustomTag: () -> Unit,
+    description: String,
+    onDescriptionChange: (String) -> Unit,
+    onTakePhoto: () -> Unit,
+    onPickGallery: () -> Unit,
+    showAiSection: Boolean,
+    isAiCategorizing: Boolean,
+    aiCategorizationMessage: String?,
+    isAiCategorizationEnabled: Boolean,
+    aiAutoFilledSummary: String?,
+    onToggleAiCategorization: (Boolean) -> Unit,
+    onTriggerAiCategorization: () -> Unit,
+    onDismiss: () -> Unit,
+    onSaveClick: () -> Unit,
+    wrapInDialog: Boolean = true
+) {
+    var currentStep by remember { mutableIntStateOf(0) }
+    val steps = remember {
+        listOf(
+            ClothingStepMeta("Foto", "Captura o sube la prenda", Icons.Default.PhotoCamera),
+            ClothingStepMeta("Prenda", "Categoría y color principal", Icons.Outlined.Category),
+            ClothingStepMeta("Estilo", "Etiquetas y notas finales", Icons.Default.Style)
+        )
+    }
+
+    val modalContent: @Composable () -> Unit = {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(if (wrapInDialog) 0.94f else 1f)
+                .heightIn(max = 760.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Editorial Gradient Header
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                                )
+                            )
+                        )
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
-                    val modelToLoad: Any = selectedImageUri ?: item.imagePath
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Checkroom,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Paso ${currentStep + 1} de ${steps.size} · ${steps[currentStep].subtitle}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            FilledTonalIconButton(
+                                onClick = onDismiss,
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                                ),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Cerrar",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Interactive Step Pill Selector
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            steps.forEachIndexed { index, stepMeta ->
+                                val isActive = currentStep == index
+                                val isCompleted = index < currentStep
+                                Surface(
+                                    onClick = { currentStep = index },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = when {
+                                        isActive -> MaterialTheme.colorScheme.primary
+                                        isCompleted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                                    },
+                                    border = if (!isActive) {
+                                        BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        )
+                                    } else null,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isCompleted) Icons.Default.Check else stepMeta.icon,
+                                            contentDescription = null,
+                                            tint = when {
+                                                isActive -> MaterialTheme.colorScheme.onPrimary
+                                                isCompleted -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stepMeta.title,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = when {
+                                                isActive -> MaterialTheme.colorScheme.onPrimary
+                                                isCompleted -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Step Cards Area
+                AnimatedContent(
+                    targetState = currentStep,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth(),
+                    label = "clothing_step_cards"
+                ) { step ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        when (step) {
+                            0 -> PhotoAndAiStepCard(
+                                imageModel = imageModel,
+                                hasPhoto = hasPhoto,
+                                showAiSection = showAiSection,
+                                isAiCategorizing = isAiCategorizing,
+                                aiCategorizationMessage = aiCategorizationMessage,
+                                isAiCategorizationEnabled = isAiCategorizationEnabled,
+                                aiAutoFilledSummary = aiAutoFilledSummary,
+                                onTakePhoto = onTakePhoto,
+                                onPickGallery = onPickGallery,
+                                onToggleAiCategorization = onToggleAiCategorization,
+                                onTriggerAiCategorization = onTriggerAiCategorization,
+                                onJumpToDetails = { currentStep = 1 }
+                            )
+
+                            1 -> CategoryAndColorStepCard(
+                                selectedCategory = selectedCategory,
+                                onSelectCategory = onSelectCategory,
+                                selectedColor = selectedColor,
+                                customColorInput = customColorInput,
+                                onSelectPresetColor = onSelectPresetColor,
+                                onCustomColorChange = onCustomColorChange
+                            )
+
+                            2 -> StyleAndNotesStepCard(
+                                imageModel = imageModel,
+                                hasPhoto = hasPhoto,
+                                selectedCategory = selectedCategory,
+                                effectiveColor = selectedColor.ifEmpty { customColorInput },
+                                selectedStyleTags = selectedStyleTags,
+                                customTagInput = customTagInput,
+                                onCustomTagInputChange = onCustomTagInputChange,
+                                onToggleTag = onToggleTag,
+                                onAddCustomTag = onAddCustomTag,
+                                description = description,
+                                onDescriptionChange = onDescriptionChange
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                // Sticky Footer Actions
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (currentStep == 0) {
+                        TextButton(onClick = onDismiss) {
+                            Text("Cancelar")
+                        }
+                    } else {
+                        TextButton(onClick = { currentStep -= 1 }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Anterior")
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (currentStep < steps.lastIndex && hasPhoto) {
+                            TextButton(onClick = onSaveClick) {
+                                Text(
+                                    text = "Guardar ya",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (currentStep < steps.lastIndex) {
+                            Button(
+                                onClick = { currentStep += 1 },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                            ) {
+                                Text("Siguiente", fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = onSaveClick,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(saveLabel, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (wrapInDialog) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            content = modalContent
+        )
+    } else {
+        modalContent()
+    }
+}
+
+@Composable
+private fun PhotoAndAiStepCard(
+    imageModel: Any?,
+    hasPhoto: Boolean,
+    showAiSection: Boolean,
+    isAiCategorizing: Boolean,
+    aiCategorizationMessage: String?,
+    isAiCategorizationEnabled: Boolean,
+    aiAutoFilledSummary: String?,
+    onTakePhoto: () -> Unit,
+    onPickGallery: () -> Unit,
+    onToggleAiCategorization: (Boolean) -> Unit,
+    onTriggerAiCategorization: () -> Unit,
+    onJumpToDetails: () -> Unit
+) {
+    // Primary Photo Studio Card
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (hasPhoto) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(235.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                            )
+                        )
+                    )
+                    .clickable(onClick = onTakePhoto),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hasPhoto && imageModel != null) {
                     AsyncImage(
-                        model = modelToLoad,
+                        model = imageModel,
                         contentDescription = "Foto de la prenda",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val uri = UriUtils.createTempImageUri(context)
-                            tempCameraUri = uri
-                            cameraLauncher.launch(uri)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Cámara")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    // Bottom gradient scrim for quick replace actions
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(74.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))
+                                )
                             )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Galería")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Category Selection
-                Text(
-                    text = "Categoría",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ClothingCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            label = { Text(cat.getDisplayName()) },
-                            leadingIcon = if (selectedCategory == cat) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                            } else null
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Color Selection
-                Text(
-                    text = "Color Principal",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PRESET_COLORS.forEach { colorName ->
-                        FilterChip(
-                            selected = selectedColor.equals(colorName, ignoreCase = true),
-                            onClick = {
-                                selectedColor = if (selectedColor.equals(colorName, ignoreCase = true)) "" else colorName
-                                if (selectedColor.isNotEmpty()) customColorInput = ""
-                            },
-                            label = { Text(colorName) },
-                            leadingIcon = if (selectedColor.equals(colorName, ignoreCase = true)) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                            } else null
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = customColorInput,
-                    onValueChange = {
-                        customColorInput = it
-                        if (it.isNotEmpty()) selectedColor = ""
-                    },
-                    label = { Text("O escribe otro color (ej. Turquesa, Borgoña)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Style Tags Selection
-                Text(
-                    text = "Estilos y Ocasiones",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PRESET_STYLE_TAGS.forEach { tag ->
-                        val isSelected = selectedStyleTags.contains(tag)
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                if (isSelected) selectedStyleTags.remove(tag) else selectedStyleTags.add(tag)
-                            },
-                            label = { Text("#$tag") },
-                            leadingIcon = if (isSelected) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                            } else null
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 6.dp)
-                ) {
-                    OutlinedTextField(
-                        value = customTagInput,
-                        onValueChange = { customTagInput = it },
-                        label = { Text("Añadir etiqueta de estilo") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
-                            if (customTagInput.isNotBlank() && !selectedStyleTags.contains(customTagInput.trim())) {
-                                selectedStyleTags.add(customTagInput.trim())
-                                customTagInput = ""
+
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = onTakePhoto,
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoCamera,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Repetir",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White
+                                )
                             }
                         }
+
+                        Surface(
+                            onClick = onPickGallery,
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Image,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Cambiar",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    // Analyzing Overlay
+                    if (isAiCategorizing) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.58f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = aiCategorizationMessage ?: "Analizando con Gemini...",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+                        }
+                    } else if (aiAutoFilledSummary != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "IA lista",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(20.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.Add, contentDescription = "Añadir etiqueta")
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AddAPhoto,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Sube una foto de tu prenda",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Una foto nítida ayuda a reconocer color, estilo y combinarla mejor",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            if (!hasPhoto) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onTakePhoto,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cámara", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = onPickGallery,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Galería", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Secondary Card: Gemini Auto-Categorization
+    if (showAiSection) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Autocompletar con Gemini IA",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = if (isAiCategorizationEnabled)
+                                    "Detecta categoría, color y etiquetas al subir la foto"
+                                else
+                                    "Modo manual activo",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = isAiCategorizationEnabled,
+                        onCheckedChange = onToggleAiCategorization
+                    )
+                }
+
+                AnimatedVisibility(visible = aiAutoFilledSummary != null) {
+                    Surface(
+                        onClick = onJumpToDetails,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Detectado automáticamente",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = aiAutoFilledSummary.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "Revisar →",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Description Input
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Descripción o notas") },
-                    placeholder = { Text("ej. Camiseta de algodón, fit oversized") },
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 3
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val finalColor = selectedColor.ifEmpty { customColorInput }
-                    onSave(
-                        selectedImageUri,
-                        selectedCategory,
-                        finalColor,
-                        selectedStyleTags.toList(),
-                        description
-                    )
+                if (isAiCategorizationEnabled && hasPhoto) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FilledTonalButton(
+                        onClick = onTriggerAiCategorization,
+                        enabled = !isAiCategorizing,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isAiCategorizing) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(aiCategorizationMessage ?: "Analizando con Gemini...")
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (aiAutoFilledSummary != null) "Volver a analizar con Gemini" else "Analizar foto con Gemini",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
-            ) {
-                Text("Guardar Cambios")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
             }
         }
-    )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryAndColorStepCard(
+    selectedCategory: ClothingCategory,
+    onSelectCategory: (ClothingCategory) -> Unit,
+    selectedColor: String,
+    customColorInput: String,
+    onSelectPresetColor: (String) -> Unit,
+    onCustomColorChange: (String) -> Unit
+) {
+    val categoryGroups = remember {
+        listOf(
+            "Superiores" to ClothingCategory.entries.filter { it.isTop },
+            "Inferiores" to ClothingCategory.entries.filter { it.isBottom },
+            "Cuerpo entero" to ClothingCategory.entries.filter { it.isOnePiece },
+            "Abrigos, calzado y complementos" to ClothingCategory.entries.filter {
+                it.isOuterwear || it.isFootwear || it.isAccessory
+            }
+        )
+    }
+
+    // Secondary Card 1: Grouped Categories
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Category,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Categoría",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = selectedCategory.getDisplayName(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            categoryGroups.forEachIndexed { groupIdx, (groupTitle, items) ->
+                if (groupIdx > 0) Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = groupTitle.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items.forEach { cat ->
+                        val isSelected = selectedCategory == cat
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelectCategory(cat) },
+                            shape = RoundedCornerShape(12.dp),
+                            label = {
+                                Text(
+                                    text = cat.getDisplayName(),
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            leadingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            } else null
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Secondary Card 2: Visual Color Swatches
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Palette,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Color principal",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                val activeColorLabel = selectedColor.ifEmpty { customColorInput }
+                if (activeColorLabel.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(presetColorToComposeColor(activeColorLabel))
+                                    .border(0.75.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = activeColorLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                PRESET_COLORS.forEach { colorName ->
+                    val swatchColor = presetColorToComposeColor(colorName)
+                    val isSelected = selectedColor.equals(colorName, ignoreCase = true)
+                    val checkTint = if (swatchColor.luminance() > 0.55f) Color(0xFF1A1A1A) else Color.White
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectPresetColor(colorName) }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier
+                                            .border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                            .padding(3.dp)
+                                    } else {
+                                        Modifier.border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                            CircleShape
+                                        )
+                                    }
+                                )
+                                .clip(CircleShape)
+                                .background(swatchColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = checkTint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = colorName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = customColorInput,
+                onValueChange = onCustomColorChange,
+                label = { Text("Otro tono o estampado") },
+                placeholder = { Text("Ej. Azul marino, burdeos, cuadros...") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StyleAndNotesStepCard(
+    imageModel: Any?,
+    hasPhoto: Boolean,
+    selectedCategory: ClothingCategory,
+    effectiveColor: String,
+    selectedStyleTags: List<String>,
+    customTagInput: String,
+    onCustomTagInputChange: (String) -> Unit,
+    onToggleTag: (String) -> Unit,
+    onAddCustomTag: () -> Unit,
+    description: String,
+    onDescriptionChange: (String) -> Unit
+) {
+    // Combine preset tags with any custom/AI tags so everything is visible & toggleable
+    val allTags = remember(selectedStyleTags.toList()) {
+        (PRESET_STYLE_TAGS + selectedStyleTags).distinctBy { it.lowercase() }
+    }
+
+    // Secondary Card 1: Style Tags
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Style,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Estilos y ocasiones",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                if (selectedStyleTags.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "${selectedStyleTags.size} elegidos",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                allTags.forEach { tag ->
+                    val isSelected = selectedStyleTags.any { it.equals(tag, ignoreCase = true) }
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onToggleTag(tag) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        label = { Text("#$tag") },
+                        leadingIcon = if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        } else null
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = customTagInput,
+                    onValueChange = onCustomTagInputChange,
+                    label = { Text("Etiqueta personalizada") },
+                    placeholder = { Text("Ej. Y2K, oficina, verano...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledTonalIconButton(
+                    onClick = onAddCustomTag,
+                    enabled = customTagInput.isNotBlank(),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.Add, contentDescription = "Añadir etiqueta")
+                }
+            }
+        }
+    }
+
+    // Secondary Card 2: Notes
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Notas y detalles",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = description,
+                onValueChange = onDescriptionChange,
+                placeholder = { Text("Ej. Camiseta de algodón grueso, fit oversized, cuello redondo") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                maxLines = 4
+            )
+        }
+    }
+
+    // Secondary Card 3: Live Summary Preview
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hasPhoto && imageModel != null) {
+                    AsyncImage(
+                        model = imageModel,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Checkroom,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Resumen de tu prenda",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = buildString {
+                        append(selectedCategory.getDisplayName())
+                        if (effectiveColor.isNotBlank()) append(" · $effectiveColor")
+                    },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (selectedStyleTags.isNotEmpty()) {
+                    Text(
+                        text = selectedStyleTags.take(4).joinToString(" ") { "#$it" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = if (hasPhoto) "Lista para guardar en tu armario" else "Recuerda añadir una foto en el Paso 1",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Preview(showBackground = true)
@@ -1214,6 +2038,44 @@ fun DigitalClosetCardPreview() {
             ),
             onEditClick = {},
             onDeleteClick = {}
+        )
+    }
+}
+
+@Preview(name = "Add Clothing Modal Dark", showBackground = true, heightDp = 760)
+@Composable
+private fun AddClothingModalPreview() {
+    MyOutfitTheme(darkTheme = true, dynamicColor = false) {
+        ClothingStudioModal(
+            title = "Nueva prenda",
+            saveLabel = "Guardar prenda",
+            imageModel = null,
+            hasPhoto = false,
+            selectedCategory = ClothingCategory.OUTERWEAR,
+            onSelectCategory = {},
+            selectedColor = "Negro",
+            customColorInput = "",
+            onSelectPresetColor = {},
+            onCustomColorChange = {},
+            selectedStyleTags = listOf("Streetwear", "Urbano"),
+            customTagInput = "",
+            onCustomTagInputChange = {},
+            onToggleTag = {},
+            onAddCustomTag = {},
+            description = "Chaqueta bomber ligera",
+            onDescriptionChange = {},
+            onTakePhoto = {},
+            onPickGallery = {},
+            showAiSection = true,
+            isAiCategorizing = false,
+            aiCategorizationMessage = null,
+            isAiCategorizationEnabled = true,
+            aiAutoFilledSummary = null,
+            onToggleAiCategorization = {},
+            onTriggerAiCategorization = {},
+            onDismiss = {},
+            onSaveClick = {},
+            wrapInDialog = false
         )
     }
 }
