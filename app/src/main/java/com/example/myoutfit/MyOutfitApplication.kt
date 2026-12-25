@@ -19,10 +19,12 @@ import com.example.myoutfit.data.repository.OutfitRepository
 import com.example.myoutfit.data.repository.OutfitRepositoryImpl
 import com.example.myoutfit.data.repository.SocialRepository
 import com.example.myoutfit.data.repository.SocialRepositoryImpl
+import com.example.myoutfit.data.repository.StorePurchaseRepository
+import com.example.myoutfit.data.repository.StorePurchaseRepositoryImpl
 import com.example.myoutfit.data.repository.WishlistRepository
 import com.example.myoutfit.data.repository.WishlistRepositoryImpl
+import com.example.myoutfit.domain.shop.HybridNearbyStoreService
 import com.example.myoutfit.domain.shop.NearbyStoreService
-import com.example.myoutfit.domain.shop.OpenStreetMapStoreService
 
 class MyOutfitApplication : Application(), ImageLoaderFactory {
     val database: MyOutfitDatabase by lazy { MyOutfitDatabase.getDatabase(this) }
@@ -31,9 +33,10 @@ class MyOutfitApplication : Application(), ImageLoaderFactory {
     val outfitRepository: OutfitRepository by lazy { OutfitRepositoryImpl(database.outfitDao()) }
     val loggedOutfitRepository: LoggedOutfitRepository by lazy { LoggedOutfitRepositoryImpl(database.loggedOutfitDao()) }
     val wishlistRepository: WishlistRepository by lazy { WishlistRepositoryImpl(database.wishlistDao()) }
+    val storePurchaseRepository: StorePurchaseRepository by lazy { StorePurchaseRepositoryImpl(database.storePurchaseDao()) }
     val userPreferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepositoryImpl(this) }
     val backupManager: BackupManager by lazy { BackupManager(this, database, userPreferencesRepository) }
-    val nearbyStoreService: NearbyStoreService by lazy { OpenStreetMapStoreService() }
+    val nearbyStoreService: NearbyStoreService by lazy { HybridNearbyStoreService() }
 
     // Capa de Red Social Descentralizada / Autohospedada ("BeReal de Outfits" en Debian)
     val socialSessionManager: SocialSessionManager by lazy { SocialSessionManager(this) }

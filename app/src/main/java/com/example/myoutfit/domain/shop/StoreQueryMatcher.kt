@@ -1,5 +1,6 @@
 package com.example.myoutfit.domain.shop
 
+import com.example.myoutfit.data.local.entity.ClothingCategory
 import java.net.URLEncoder
 import java.text.Normalizer
 import kotlin.math.atan2
@@ -42,12 +43,133 @@ object StoreQueryMatcher {
         "adidas", "puma", "decathlon", "el corte ingles", "springfield", "cortefiel",
         "women'secret", "womensecret", "kiabi", "c&a", "desigual", "guess", "levi's",
         "levis", "calvin klein", "tommy hilfiger", "jd sports", "foot locker",
-        "snipes", "sprinter", "courir", "sfera", "parfois", "bimba y lola"
+        "snipes", "sprinter", "courir", "sfera", "parfois", "bimba y lola",
+        "merkacalzado", "merkal", "deichmann", "marypaz", "krack", "ulanka"
+    )
+
+    // Fashion department stores explicitly allowed if tagged as department_store
+    private val ALLOWED_FASHION_DEPARTMENT_STORES = setOf(
+        "el corte ingles", "corte ingles", "primark", "sfera", "lefties", "kiabi", "c&a"
+    )
+
+    // Non-fashion stores, bazaars, variety shops, grocery stores, and repair services to exclude strictly
+    private val EXCLUDED_NON_FASHION_KEYWORDS = listOf(
+        "bazar", "multiprecio", "multi precio", "todo a 100", "todo a cien", "todo 100",
+        "hiper china", "hiper asia", "hiper orient", "hiper euro", "hiperbazar",
+        "hiper hogar", "gran china", "china town", "chinatown", "chino", "oriental",
+        "euroshop", "euro shop", "tedi", "action", "dealz", "dollar", "alimentacion",
+        "supermercado", "hipermercado", "mercadona", "carrefour", "lidl", "aldi",
+        "alcampo", "eroski", "consum", "bonpreu", "ahorramas", "coviran", "fruteria",
+        "carniceria", "pescaderia", "panaderia", "pasteleria", "ferreteria", "drogueria",
+        "farmacia", "parafarmacia", "estanco", "kiosco", "quiosco", "optica", "audifono",
+        "peluqueria", "barberia", "estetica", "depilacion", "manicura", "taller mecanico",
+        "taller auto", "taller motos", "lavanderia", "tintoreria", "arreglos de ropa",
+        "compostura", "sastreria arreglos", "reparacion de calzado", "zapatero remendon",
+        "cerrajeria", "copia de llaves", "merceria", "cortinas", "colchones", "colchoneria",
+        "muebles", "sofas", "bricolaje", "leroy merlin", "ikea", "jugueteria", "juguetes",
+        "papeleria", "libreria", "informatica", "moviles", "telefonia", "electrodomesticos",
+        "bicicleta", "bicicletas", "ciclismo", "pesca", "caza", "armeria", "nautica",
+        "mascotas", "veterinaria", "piensos", "floristeria", "inmobiliaria", "autoescuela",
+        "clinica", "dentista", "fisioterapia", "restaurante", "cafeteria", "kebab",
+        "pizzeria", "hamburgueseria", "gimnasio", "crossfit", "padel club", "piscina",
+        "souvenir", "recuerdos", "loteria", "apuestas", "perfumeria",
+        "druni", "primor", "sephora", "douglas"
+    )
+
+    private val EXCLUDED_SHOP_TYPES = setOf(
+        "variety_store", "general", "supermarket", "convenience", "gift", "houseware",
+        "hardware", "tailor", "dry_cleaning", "laundry", "shoe_repair", "fabric",
+        "curtain", "interior_decoration", "furniture", "cosmetics", "perfumery",
+        "chemist", "beauty", "hairdresser", "optician", "bicycle", "fishing",
+        "hunting", "weapons", "pet", "toys", "stationery", "electronics", "mobile_phone",
+        "charity", "jewelry", "watches"
+    )
+
+    private val EXCLUDED_CLOTHES_SUBTAGS = setOf(
+        "workwear", "uniform", "uniforms", "costumes", "costume", "military", "hunting"
     )
 
     fun normalize(text: String): String {
         val decomposed = Normalizer.normalize(text.trim().lowercase(), Normalizer.Form.NFD)
         return decomposed.replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+    }
+
+    /**
+     * Strictly validates that a store returned by OpenStreetMap or Google Places is a genuine
+     * fashion, clothing, footwear, bag, vintage or sportswear shop — excluding Chinese bazaars,
+     * variety stores, supermarkets, repair shops, pharmacies, etc.
+     */
+    fun isValidFashionStore(
+        name: String,
+        shopType: String,
+        clothesSubtag: String? = null,
+        extraTypes: Collection<String> = emptyList(),
+        userQuery: String = ""
+    ): Boolean {
+        val normalizedName = normalize(name)
+        val normalizedType = shopType.trim().lowercase()
+        val normalizedSubtag = clothesSubtag?.let { normalize(it) }.orEmpty()
+        val normalizedQuery = normalize(userQuery)
+
+        if (normalizedName.isBlank()) return false
+
+        // 1. Reject explicitly excluded shop types unless the user specifically searches for jewelry/accessories
+        if (normalizedType in EXCLUDED_SHOP_TYPES) {
+            val allowJewelry = normalizedType == "jewelry" &&
+                (normalizedQuery.contains("joya") || normalizedQuery.contains("collar") ||
+                    normalizedQuery.contains("anillo") || normalizedQuery.contains("pendiente") ||
+                    normalizedQuery.contains("pulsera"))
+            if (!allowJewelry) return false
+        }
+
+        // 2. Reject Google Places / OSM extra types that indicate general variety/grocery/home stores
+        val blockedExtraTypes = setOf(
+            "discount_store", "variety_store", "supermarket", "grocery_store",
+            "convenience_store", "home_goods_store", "hardware_store", "furniture_store",
+            "pharmacy", "drugstore", "beauty_salon", "hair_care", "laundry", "tailor",
+            "bicycle_store", "pet_store", "restaurant", "cafe", "bar", "gym"
+        )
+        val hasFashionType = normalizedType in setOf(
+            "clothes", "shoes", "boutique", "fashion", "bag", "leather",
+            "second_hand", "vintage", "sports", "accessories",
+            "clothing_store", "shoe_store", "sporting_goods_store"
+        ) || extraTypes.any { it.lowercase() in setOf("clothing_store", "shoe_store") }
+
+        if (!hasFashionType && extraTypes.any { it.lowercase() in blockedExtraTypes }) {
+            return false
+        }
+
+        // 3. Reject department_store unless it's a known fashion department store (many bazaars in Spain are tagged department_store)
+        if (normalizedType == "department_store" || normalizedType == "shopping_mall") {
+            val isAllowedDept = ALLOWED_FASHION_DEPARTMENT_STORES.any { normalizedName.contains(it) }
+            if (!isAllowedDept) return false
+        }
+
+        // 4. Reject non-fashion clothes subtags (workwear, uniforms, costumes) unless explicitly searched
+        if (normalizedSubtag.isNotBlank() && EXCLUDED_CLOTHES_SUBTAGS.any { normalizedSubtag.contains(it) }) {
+            val explicitlyRequested = normalizedQuery.contains("trabajo") ||
+                normalizedQuery.contains("uniforme") ||
+                normalizedQuery.contains("disfraz")
+            if (!explicitlyRequested) return false
+        }
+
+        // 5. Reject names containing bazaar/variety/non-fashion keywords
+        val matchesExcludedKeyword = EXCLUDED_NON_FASHION_KEYWORDS.any { keyword ->
+            containsWholeOrPrefix(normalizedName, keyword)
+        }
+        if (matchesExcludedKeyword) return false
+
+        return true
+    }
+
+    private fun containsWholeOrPrefix(haystack: String, needle: String): Boolean {
+        if (!haystack.contains(needle)) return false
+        // Short words like "chino" or "bar " should not match inside unrelated words
+        if (needle.length <= 5 && !needle.contains(" ")) {
+            val tokens = haystack.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+            return tokens.any { it == needle || it.startsWith(needle) }
+        }
+        return true
     }
 
     fun detectCategoryFromQuery(query: String): ShopSearchCategory {
@@ -73,15 +195,15 @@ object StoreQueryMatcher {
 
     fun shopTypeToSpanishLabel(osmShopType: String, isIndependent: Boolean): String {
         return when (osmShopType.lowercase()) {
-            "shoes" -> if (isIndependent) "Zapatería local" else "Zapatería"
+            "shoes", "shoe_store" -> if (isIndependent) "Zapatería local" else "Zapatería"
             "boutique" -> "Boutique local"
-            "second_hand", "charity", "vintage" -> "Tienda vintage / 2ª mano"
+            "second_hand", "vintage" -> "Tienda vintage / 2ª mano"
             "bag", "leather" -> if (isIndependent) "Marroquinería y bolsos" else "Tienda de bolsos"
-            "accessories", "jewelry" -> "Complementos y accesorios"
-            "sports", "outdoor" -> "Tienda de deporte"
-            "department_store" -> "Grandes almacenes"
-            "fashion", "clothes" -> if (isIndependent) "Comercio local de ropa" else "Tienda de ropa"
-            else -> if (isIndependent) "Comercio cercano" else "Tienda de moda"
+            "accessories" -> "Complementos y accesorios"
+            "sports", "outdoor", "sporting_goods_store" -> "Tienda de deporte"
+            "department_store" -> "Grandes almacenes de moda"
+            "fashion", "clothes", "clothing_store" -> if (isIndependent) "Comercio local de ropa" else "Tienda de ropa"
+            else -> if (isIndependent) "Comercio local de moda" else "Tienda de moda"
         }
     }
 
@@ -100,6 +222,48 @@ object StoreQueryMatcher {
         return (earthRadiusMeters * c).roundToInt()
     }
 
+    /**
+     * Filters local stores strictly so searching for boots doesn't fall back to unrelated shops,
+     * and strips any non-fashion noise.
+     */
+    fun filterStoresForCategory(
+        stores: List<LocalStoreResult>,
+        categoryFilter: ShopSearchCategory,
+        query: String
+    ): List<LocalStoreResult> {
+        val cleaned = stores.filter { store ->
+            isValidFashionStore(
+                name = store.name,
+                shopType = store.osmShopType,
+                clothesSubtag = store.tagsSummary,
+                userQuery = query
+            )
+        }
+
+        if (categoryFilter == ShopSearchCategory.ALL) return cleaned
+
+        val normalizedQuery = normalize(query)
+        val queryTokens = normalizedQuery.split(" ").filter { it.length >= 3 }
+
+        val strictMatches = cleaned.filter { store ->
+            val type = store.osmShopType.lowercase()
+            val nameNorm = normalize(store.name)
+            val tagsNorm = store.tagsSummary?.let { normalize(it) }.orEmpty()
+
+            type in categoryFilter.strictOsmShopTags ||
+                queryTokens.any { token -> nameNorm.contains(token) || tagsNorm.contains(token) } ||
+                (categoryFilter == ShopSearchCategory.FOOTWEAR &&
+                    (nameNorm.contains("zapat") || nameNorm.contains("calzad") ||
+                        nameNorm.contains("bota") || nameNorm.contains("sneaker") ||
+                        nameNorm.contains("foot") || tagsNorm.contains("shoes")))
+        }
+
+        if (strictMatches.isNotEmpty()) return strictMatches
+
+        // Secondary fashion-compatible match only (never unrelated shops)
+        return cleaned.filter { it.osmShopType.lowercase() in categoryFilter.osmShopTags }
+    }
+
     fun scoreAndRankLocalStores(
         rawStores: List<LocalStoreResult>,
         query: String,
@@ -114,42 +278,54 @@ object StoreQueryMatcher {
         }
 
         return rawStores
+            .filter { store ->
+                isValidFashionStore(
+                    name = store.name,
+                    shopType = store.osmShopType,
+                    clothesSubtag = store.tagsSummary,
+                    userQuery = query
+                )
+            }
             .map { store ->
-                var score = 50
+                var score = 45
                 val shopType = store.osmShopType.lowercase()
                 val normalizedName = normalize(store.name)
+                val normalizedTags = store.tagsSummary?.let { normalize(it) }.orEmpty()
 
                 // 1. Category specialization match (strongest signal)
                 val primaryMatch = when (effectiveCategory) {
-                    ShopSearchCategory.FOOTWEAR -> shopType == "shoes"
-                    ShopSearchCategory.BAGS_ACCESSORIES -> shopType in setOf("bag", "leather", "accessories", "jewelry")
-                    ShopSearchCategory.SPORTSWEAR -> shopType in setOf("sports", "outdoor")
-                    ShopSearchCategory.VINTAGE_SECOND_HAND -> shopType in setOf("second_hand", "charity", "vintage")
-                    ShopSearchCategory.CLOTHING -> shopType in setOf("clothes", "boutique", "fashion")
-                    ShopSearchCategory.ALL -> shopType in setOf("clothes", "shoes", "boutique", "fashion")
+                    ShopSearchCategory.FOOTWEAR -> shopType == "shoes" || shopType == "shoe_store" ||
+                        normalizedName.contains("zapat") || normalizedName.contains("calzad") ||
+                        normalizedName.contains("bota") || normalizedName.contains("sneaker")
+                    ShopSearchCategory.BAGS_ACCESSORIES -> shopType in setOf("bag", "leather", "accessories")
+                    ShopSearchCategory.SPORTSWEAR -> shopType in setOf("sports", "outdoor", "sporting_goods_store")
+                    ShopSearchCategory.VINTAGE_SECOND_HAND -> shopType in setOf("second_hand", "vintage") ||
+                        normalizedName.contains("vintage")
+                    ShopSearchCategory.CLOTHING -> shopType in setOf("clothes", "boutique", "fashion", "clothing_store")
+                    ShopSearchCategory.ALL -> shopType in setOf("clothes", "shoes", "boutique", "fashion", "clothing_store", "shoe_store")
                 }
 
                 val secondaryMatch = shopType in effectiveCategory.osmShopTags
 
                 if (primaryMatch) {
-                    score += 32
+                    score += 34
                 } else if (secondaryMatch) {
-                    score += 12
+                    score += 10
                 } else {
-                    score -= 15
+                    score -= 18
                 }
 
-                // 2. Direct name match with query (e.g. searching "zara" or "calzado" or "vintage")
-                if (queryTokens.any { token -> normalizedName.contains(token) }) {
+                // 2. Direct name or subtag match with query
+                if (queryTokens.any { token -> normalizedName.contains(token) || normalizedTags.contains(token) }) {
                     score += 20
                 }
 
                 // 3. Priority boost for independent local neighborhood commerce
                 if (store.isIndependentLocal) {
-                    score += 12
+                    score += 14
                 }
 
-                // 4. Proximity score (closer stores get a significant boost)
+                // 4. Proximity score (closer stores get a strong boost)
                 score += when {
                     store.distanceMeters <= 400 -> 24
                     store.distanceMeters <= 900 -> 18
@@ -158,8 +334,13 @@ object StoreQueryMatcher {
                     else -> 0
                 }
 
-                // 5. Helpful metadata tiebreaker
-                if (store.address.isNotBlank() && store.address != "Ver ubicación en el mapa") score += 3
+                // 5. Real rating & open-now signal (when available from Google Maps)
+                val rating = store.rating
+                if (rating != null && rating >= 4.2) score += 6
+                if (store.isOpenNow == true) score += 4
+
+                // 6. Helpful metadata tiebreaker
+                if (store.address.isNotBlank() && store.address != "Ver ubicación en el mapa") score += 2
                 if (!store.openingHours.isNullOrBlank()) score += 2
                 if (!store.website.isNullOrBlank()) score += 2
 
@@ -196,13 +377,49 @@ object StoreQueryMatcher {
             }
             cleanQuery.isNotBlank() -> {
                 if (store.isIndependentLocal) {
-                    "Comercio cercano donde consultar por \"$cleanQuery\""
+                    "Comercio local de moda cercano · \"$cleanQuery\""
                 } else {
-                    "Tienda cercana con catálogo de ${effectiveCategory.displayName.lowercase()}"
+                    "Tienda de moda cercana · ${effectiveCategory.displayName}"
                 }
             }
             store.isIndependentLocal -> "${store.shopTypeLabel} cerca de tu zona"
             else -> "${store.shopTypeLabel} a ${store.formattedDistance}"
+        }
+    }
+
+    /**
+     * Builds the natural-language Spanish query sent to Google Places API (New) Text Search
+     * so results mirror real Google Maps searches.
+     */
+    fun buildGooglePlacesTextQuery(
+        query: String,
+        category: ShopSearchCategory
+    ): String {
+        val clean = query.trim()
+        val effectiveCategory = if (category == ShopSearchCategory.ALL && clean.isNotBlank()) {
+            detectCategoryFromQuery(clean)
+        } else {
+            category
+        }
+
+        if (clean.isNotBlank()) {
+            val suffix = when (effectiveCategory) {
+                ShopSearchCategory.FOOTWEAR -> "zapateria tienda calzado"
+                ShopSearchCategory.BAGS_ACCESSORIES -> "tienda bolsos complementos"
+                ShopSearchCategory.SPORTSWEAR -> "tienda ropa deporte"
+                ShopSearchCategory.VINTAGE_SECOND_HAND -> "tienda ropa vintage segunda mano"
+                ShopSearchCategory.CLOTHING, ShopSearchCategory.ALL -> "tienda de ropa moda"
+            }
+            return "$clean $suffix"
+        }
+
+        return when (effectiveCategory) {
+            ShopSearchCategory.FOOTWEAR -> "zapateria tienda de calzado"
+            ShopSearchCategory.BAGS_ACCESSORIES -> "tienda de bolsos y complementos"
+            ShopSearchCategory.SPORTSWEAR -> "tienda de ropa deportiva"
+            ShopSearchCategory.VINTAGE_SECOND_HAND -> "tienda de ropa vintage segunda mano"
+            ShopSearchCategory.CLOTHING -> "tienda de ropa boutique moda"
+            ShopSearchCategory.ALL -> "tienda de ropa zapateria boutique moda"
         }
     }
 
@@ -308,21 +525,21 @@ object StoreQueryMatcher {
                 id = "elcorteingles",
                 name = "El Corte Inglés",
                 shortCode = "EC",
-                tagline = "Marcas clásicas con opción de recogida física",
+                tagline = "Moda y recogida rápida en tienda física",
                 badgeText = "Click & Collect",
-                searchUrl = "https://www.elcorteingles.es/moda/search/?s=$encodedPlus",
-                accentHex = 0xFF00843D,
+                searchUrl = "https://www.elcorteingles.es/search-nwx/?s=$encodedPlus",
+                accentHex = 0xFF007A33,
                 priorityCategories = setOf(
+                    ShopSearchCategory.CLOTHING,
                     ShopSearchCategory.FOOTWEAR,
-                    ShopSearchCategory.BAGS_ACCESSORIES,
-                    ShopSearchCategory.CLOTHING
+                    ShopSearchCategory.BAGS_ACCESSORIES
                 )
             ),
             OnlineStoreOption(
                 id = "google_shopping",
                 name = "Google Shopping",
                 shortCode = "GS",
-                tagline = "Compara precios en decenas de tiendas web",
+                tagline = "Compara precios en cientos de tiendas web",
                 badgeText = "Comparador",
                 searchUrl = "https://www.google.com/search?tbm=shop&q=$encodedPlus",
                 accentHex = 0xFF4285F4,
@@ -330,33 +547,81 @@ object StoreQueryMatcher {
             )
         )
 
-        // Sort so the stores most relevant to the searched category float to the top
         return allStores.sortedByDescending { option ->
-            var weight = 0
-            if (category in option.priorityCategories) weight += 10
-            if (category == ShopSearchCategory.VINTAGE_SECOND_HAND && option.id == "vinted") weight += 20
-            if (category == ShopSearchCategory.FOOTWEAR && option.id in setOf("zalando", "amazon", "shein")) weight += 8
-            if (option.id in setOf("amazon", "shein")) weight += 5
-            weight
+            if (category in option.priorityCategories) 1 else 0
         }
     }
 
-    fun buildGoogleMapsNearbySearchUrl(query: String, location: UserLocation?): String {
-        val searchPhrase = if (query.isBlank()) {
-            if (location != null && !location.isGps && location.cityLabel.isNotBlank()) {
-                "tiendas de ropa ${location.cityLabel}"
-            } else {
-                "tiendas de ropa cerca de mi"
-            }
+    fun buildGoogleMapsNearbySearchUrl(
+        query: String,
+        userLocation: UserLocation?,
+        category: ShopSearchCategory = detectCategoryFromQuery(query)
+    ): String {
+        val searchTerm = buildGooglePlacesTextQuery(query, category)
+        val fullQuery = if (userLocation != null && !userLocation.isGps && userLocation.cityLabel.isNotBlank()) {
+            "$searchTerm en ${userLocation.cityLabel}"
+        } else if (userLocation != null && userLocation.isGps) {
+            "$searchTerm cerca de ${userLocation.latitude},${userLocation.longitude}"
         } else {
-            val base = "tienda $query"
-            if (location != null && !location.isGps && location.cityLabel.isNotBlank()) {
-                "$base ${location.cityLabel}"
-            } else {
-                "$base cerca de mi"
-            }
+            "$searchTerm cerca de mi"
         }
-        val encoded = URLEncoder.encode(searchPhrase, "UTF-8")
+
+        val encoded = URLEncoder.encode(fullQuery, "UTF-8")
         return "https://www.google.com/maps/search/?api=1&query=$encoded"
+    }
+
+    /**
+     * Infers the most accurate [ClothingCategory] for a purchased item description (e.g. "Botas negras" -> FOOTWEAR,
+     * "Chaqueta cuero" -> OUTERWEAR, "Vaqueros anchos" -> JEANS).
+     */
+    fun inferClothingCategoryFromText(
+        text: String,
+        fallbackShopCategory: ShopSearchCategory = ShopSearchCategory.ALL
+    ): ClothingCategory {
+        val norm = normalize(text)
+        if (norm.isBlank()) return fallbackShopCategory.toClothingCategory()
+
+        return when {
+            FOOTWEAR_KEYWORDS.any { norm.contains(it) } -> ClothingCategory.FOOTWEAR
+            listOf("bolso", "mochila", "bandolera", "cartera", "rinonera", "tote", "maleta").any { norm.contains(it) } ->
+                ClothingCategory.BAGS
+            listOf("cinturon", "gafas", "bufanda", "gorra", "gorro", "sombrero", "collar", "anillo", "pendiente", "pulsera", "reloj", "joya").any { norm.contains(it) } ->
+                ClothingCategory.ACCESSORIES
+            listOf("abrigo", "chaqueta", "cazadora", "gabardina", "blazer", "americana", "chaleco", "parka", "plumifero", "chubasquero", "cortavientos").any { norm.contains(it) } ->
+                ClothingCategory.OUTERWEAR
+            listOf("vestido", "vestidos").any { norm.contains(it) } -> ClothingCategory.DRESSES
+            listOf("mono", "monos", "peto").any { norm.contains(it) } -> ClothingCategory.JUMPSUITS
+            listOf("vaquero", "vaqueros", "jean", "jeans", "denim").any { norm.contains(it) } -> ClothingCategory.JEANS
+            listOf("falda", "faldas", "minifalda").any { norm.contains(it) } -> ClothingCategory.SKIRTS
+            listOf("short", "shorts", "bermuda", "bermudas", "pantalon corto").any { norm.contains(it) } -> ClothingCategory.SHORTS
+            listOf("pantalon", "pantalones", "legging", "leggings", "mallas", "jogger", "chino", "chandal").any { norm.contains(it) } ->
+                ClothingCategory.PANTS
+            listOf("sudadera", "sueter", "jersey", "cardigan", "rebeca", "hoodie", "polar").any { norm.contains(it) } ->
+                ClothingCategory.SWEATERS
+            listOf("camisa", "camisas", "blusa", "blusas", "polo").any { norm.contains(it) } -> ClothingCategory.SHIRTS
+            listOf("camiseta", "camisetas", "t-shirt", "tshirt").any { norm.contains(it) } -> ClothingCategory.T_SHIRTS
+            listOf("top", "crop", "corset", "body").any { norm.contains(it) } -> ClothingCategory.TOPS
+            else -> fallbackShopCategory.toClothingCategory()
+        }
+    }
+
+    /**
+     * Extracts a preset color name from Spanish text (e.g. "Botas negras" -> "Negro").
+     */
+    fun inferColorFromText(text: String): String {
+        val norm = normalize(text)
+        return when {
+            norm.contains("negr") -> "Negro"
+            norm.contains("blanc") || norm.contains("marfil") || norm.contains("crudo") -> "Blanco"
+            norm.contains("gris") || norm.contains("plata") -> "Gris"
+            norm.contains("roj") || norm.contains("burdeos") || norm.contains("granate") -> "Rojo"
+            norm.contains("azul") || norm.contains("marino") || norm.contains("celeste") -> "Azul"
+            norm.contains("verde") || norm.contains("caqui") || norm.contains("oliva") -> "Verde"
+            norm.contains("amarill") || norm.contains("mostaza") || norm.contains("dorad") -> "Amarillo"
+            norm.contains("rosa") || norm.contains("fucsia") -> "Rosa"
+            norm.contains("beige") || norm.contains("crema") || norm.contains("arena") || norm.contains("camel") -> "Beige"
+            norm.contains("marron") || norm.contains("chocolate") || norm.contains("cuero") -> "Marrón"
+            else -> ""
+        }
     }
 }

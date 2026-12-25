@@ -152,7 +152,10 @@ fun MainScreen(
         factory = remember {
             ShopDiscoveryViewModelFactory(
                 wishlistRepository = app.wishlistRepository,
-                nearbyStoreService = app.nearbyStoreService
+                nearbyStoreService = app.nearbyStoreService,
+                userPreferencesRepository = app.userPreferencesRepository,
+                clothingRepository = app.clothingRepository,
+                storePurchaseRepository = app.storePurchaseRepository
             )
         }
     )

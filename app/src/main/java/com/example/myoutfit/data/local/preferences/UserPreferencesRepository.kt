@@ -21,6 +21,7 @@ data class UserPreferences(
     val favoriteStyles: Set<String> = setOf("Casual", "Streetwear", "Gótico", "Colorido", "Formal"),
     val selectedTheme: String = "SYSTEM",
     val geminiApiKey: String = "",
+    val googlePlacesApiKey: String = "",
     val autoCategorizeWithAi: Boolean = true
 )
 
@@ -34,6 +35,7 @@ interface UserPreferencesRepository {
     suspend fun removeFavoriteStyle(style: String)
     suspend fun updateSelectedTheme(theme: String)
     suspend fun updateGeminiApiKey(apiKey: String)
+    suspend fun updateGooglePlacesApiKey(apiKey: String) {}
     suspend fun updateAutoCategorizeWithAi(enabled: Boolean)
 }
 
@@ -48,6 +50,7 @@ class UserPreferencesRepositoryImpl(
         val FAVORITE_STYLES = stringSetPreferencesKey("favorite_styles")
         val SELECTED_THEME = stringPreferencesKey("selected_theme")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val GOOGLE_PLACES_API_KEY = stringPreferencesKey("google_places_api_key")
         val AUTO_CATEGORIZE_WITH_AI = booleanPreferencesKey("auto_categorize_with_ai")
     }
 
@@ -61,6 +64,8 @@ class UserPreferencesRepositoryImpl(
             val theme = preferences[PreferencesKeys.SELECTED_THEME] ?: "SYSTEM"
             val geminiKey = preferences[PreferencesKeys.GEMINI_API_KEY]?.ifBlank { null }
                 ?: BuildConfig.GEMINI_API_KEY
+            val googlePlacesKey = preferences[PreferencesKeys.GOOGLE_PLACES_API_KEY]?.ifBlank { null }
+                ?: BuildConfig.GOOGLE_PLACES_API_KEY
             val autoCategorize = preferences[PreferencesKeys.AUTO_CATEGORIZE_WITH_AI] ?: true
             UserPreferences(
                 userName = userName,
@@ -69,6 +74,7 @@ class UserPreferencesRepositoryImpl(
                 favoriteStyles = favoriteStyles,
                 selectedTheme = theme,
                 geminiApiKey = geminiKey,
+                googlePlacesApiKey = googlePlacesKey,
                 autoCategorizeWithAi = autoCategorize
             )
         }
@@ -120,6 +126,12 @@ class UserPreferencesRepositoryImpl(
     override suspend fun updateGeminiApiKey(apiKey: String) {
         context.userPreferencesDataStore.edit { preferences ->
             preferences[PreferencesKeys.GEMINI_API_KEY] = apiKey.trim()
+        }
+    }
+
+    override suspend fun updateGooglePlacesApiKey(apiKey: String) {
+        context.userPreferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.GOOGLE_PLACES_API_KEY] = apiKey.trim()
         }
     }
 

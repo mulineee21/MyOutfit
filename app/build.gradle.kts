@@ -31,11 +31,12 @@ android {
         applicationId = "com.joelmolina.myoutfit"
         minSdk = 30
         targetSdk = 37
-        versionCode = 5
-        versionName = "2.1.0"
+        versionCode = 6
+        versionName = "2.2.0"
 
         buildConfigField("String", "APP_AUTHOR", "\"Joel Molina\"")
         buildConfigField("String", "GEMINI_API_KEY", "\"${resolveBuildProp("GEMINI_API_KEY")}\"")
+        buildConfigField("String", "GOOGLE_PLACES_API_KEY", "\"${resolveBuildProp("GOOGLE_PLACES_API_KEY")}\"")
         buildConfigField("String", "SOCIAL_API_BASE_URL", "\"${resolveBuildProp("SOCIAL_API_BASE_URL", "https://myoutfit.duckdns.org")}\"")
         buildConfigField("String", "SOCIAL_LAN_FALLBACK_IP", "\"${resolveBuildProp("SOCIAL_LAN_FALLBACK_IP", "192.168.1.159")}\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${resolveBuildProp("GOOGLE_WEB_CLIENT_ID", "828352249255-hcgnjqc81ulgl06il3uq1elaqdhlm9it.apps.googleusercontent.com")}\"")

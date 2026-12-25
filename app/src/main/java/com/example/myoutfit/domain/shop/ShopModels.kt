@@ -2,36 +2,51 @@ package com.example.myoutfit.domain.shop
 
 import com.example.myoutfit.data.local.entity.ClothingCategory
 
+enum class StoreDataSource(val label: String) {
+    GOOGLE_PLACES("Google Maps"),
+    OPEN_STREET_MAP("OpenStreetMap")
+}
+
 enum class ShopSearchCategory(
     val displayName: String,
-    val osmShopTags: Set<String>
+    val osmShopTags: Set<String>,
+    val strictOsmShopTags: Set<String>
 ) {
     ALL(
         displayName = "Todo",
         osmShopTags = setOf(
             "clothes", "shoes", "boutique", "fashion", "bag",
-            "department_store", "second_hand", "leather", "sports", "accessories"
+            "second_hand", "vintage", "leather", "sports", "accessories"
+        ),
+        strictOsmShopTags = setOf(
+            "clothes", "shoes", "boutique", "fashion", "bag",
+            "second_hand", "vintage", "leather", "sports", "accessories"
         )
     ),
     FOOTWEAR(
         displayName = "Calzado",
-        osmShopTags = setOf("shoes", "sports", "department_store", "clothes")
+        osmShopTags = setOf("shoes", "sports", "clothes", "boutique"),
+        strictOsmShopTags = setOf("shoes", "sports")
     ),
     CLOTHING(
         displayName = "Ropa",
-        osmShopTags = setOf("clothes", "boutique", "fashion", "department_store", "second_hand")
+        osmShopTags = setOf("clothes", "boutique", "fashion", "second_hand", "vintage"),
+        strictOsmShopTags = setOf("clothes", "boutique", "fashion", "second_hand", "vintage")
     ),
     BAGS_ACCESSORIES(
         displayName = "Bolsos y Accesorios",
-        osmShopTags = setOf("bag", "leather", "accessories", "jewelry", "boutique", "clothes")
+        osmShopTags = setOf("bag", "leather", "accessories", "boutique"),
+        strictOsmShopTags = setOf("bag", "leather", "accessories")
     ),
     SPORTSWEAR(
         displayName = "Deporte",
-        osmShopTags = setOf("sports", "outdoor", "shoes", "clothes")
+        osmShopTags = setOf("sports", "outdoor", "shoes"),
+        strictOsmShopTags = setOf("sports", "outdoor")
     ),
     VINTAGE_SECOND_HAND(
         displayName = "Vintage / 2ª mano",
-        osmShopTags = setOf("second_hand", "charity", "vintage", "boutique", "clothes")
+        osmShopTags = setOf("second_hand", "vintage", "boutique"),
+        strictOsmShopTags = setOf("second_hand", "vintage")
     );
 
     fun toClothingCategory(): ClothingCategory = when (this) {
@@ -63,7 +78,12 @@ data class LocalStoreResult(
     val website: String? = null,
     val relevanceScore: Int = 50,
     val matchReason: String = "",
-    val mapsUrl: String = ""
+    val mapsUrl: String = "",
+    val rating: Double? = null,
+    val reviewCount: Int? = null,
+    val isOpenNow: Boolean? = null,
+    val dataSource: StoreDataSource = StoreDataSource.OPEN_STREET_MAP,
+    val tagsSummary: String? = null
 ) {
     val formattedDistance: String
         get() = if (distanceMeters < 1000) {
@@ -73,6 +93,12 @@ data class LocalStoreResult(
             String.format(java.util.Locale.getDefault(), "%.1f km", km)
         }
 }
+
+data class LocalStoreSearchResponse(
+    val stores: List<LocalStoreResult>,
+    val dataSource: StoreDataSource,
+    val fallbackNote: String? = null
+)
 
 data class OnlineStoreOption(
     val id: String,

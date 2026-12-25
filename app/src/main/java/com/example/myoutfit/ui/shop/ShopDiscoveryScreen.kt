@@ -31,10 +31,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
@@ -43,6 +47,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Checkroom
@@ -100,6 +105,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.myoutfit.domain.shop.LocalStoreResult
 import com.example.myoutfit.domain.shop.OnlineStoreOption
 import com.example.myoutfit.domain.shop.ShopSearchCategory
+import com.example.myoutfit.domain.shop.StoreDataSource
 import com.example.myoutfit.domain.shop.StoreQueryMatcher
 import com.example.myoutfit.domain.shop.UserLocation
 import com.example.myoutfit.ui.theme.MyOutfitTheme
@@ -209,6 +215,7 @@ fun ShopDiscoveryScreen(
             onToggleIndependentOnly = viewModel::toggleOnlyIndependentLocal,
             onRequestGps = triggerGpsLookup,
             onOpenLocationDialog = { viewModel.setShowLocationDialog(true) },
+            onOpenGooglePlacesDialog = { viewModel.setShowGooglePlacesDialog(true) },
             onRetryLocal = viewModel::retryLocalSearch,
             onOpenUrl = { url -> openExternalUrl(context, url) },
             onSaveLocalStore = { store ->
@@ -237,6 +244,10 @@ fun ShopDiscoveryScreen(
                     description = "Opción online en ${option.name}: ${option.tagline}"
                 )
             },
+            onRegisterLocalPurchase = viewModel::openPurchaseDialogForLocalStore,
+            onRegisterOnlinePurchase = viewModel::openPurchaseDialogForOnlineStore,
+            onRegisterManualPurchase = viewModel::openManualPurchaseDialog,
+            onOpenPurchaseHistory = { viewModel.setShowPurchaseHistoryDialog(true) },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -254,6 +265,35 @@ fun ShopDiscoveryScreen(
             onDismiss = { viewModel.setShowLocationDialog(false) }
         )
     }
+
+    if (uiState.showGooglePlacesDialog) {
+        GooglePlacesKeyDialog(
+            currentKey = uiState.googlePlacesApiKey,
+            onSave = viewModel::saveGooglePlacesApiKey,
+            onDismiss = { viewModel.setShowGooglePlacesDialog(false) }
+        )
+    }
+
+    uiState.activePurchaseDraft?.let { draft ->
+        RegisterPurchaseDialog(
+            draft = draft,
+            onDismiss = viewModel::dismissPurchaseDialog,
+            onConfirmPurchase = viewModel::registerStorePurchase
+        )
+    }
+
+    if (uiState.showPurchaseHistoryDialog) {
+        PurchaseHistoryDialog(
+            purchases = uiState.purchases,
+            onRegisterNewPurchase = {
+                viewModel.setShowPurchaseHistoryDialog(false)
+                viewModel.openManualPurchaseDialog()
+            },
+            onSavePurchaseToCloset = viewModel::saveExistingPurchaseToCloset,
+            onDeletePurchase = viewModel::deletePurchase,
+            onDismiss = { viewModel.setShowPurchaseHistoryDialog(false) }
+        )
+    }
 }
 
 @Composable
@@ -266,10 +306,15 @@ private fun ShopDiscoveryContent(
     onToggleIndependentOnly: () -> Unit,
     onRequestGps: () -> Unit,
     onOpenLocationDialog: () -> Unit,
+    onOpenGooglePlacesDialog: () -> Unit,
     onRetryLocal: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onSaveLocalStore: (LocalStoreResult) -> Unit,
     onSaveOnlineOption: (OnlineStoreOption) -> Unit,
+    onRegisterLocalPurchase: (LocalStoreResult) -> Unit,
+    onRegisterOnlinePurchase: (OnlineStoreOption) -> Unit,
+    onRegisterManualPurchase: () -> Unit,
+    onOpenPurchaseHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -307,6 +352,15 @@ private fun ShopDiscoveryContent(
             )
         }
 
+        // 1b. Quick Purchase Check-In & History Strip
+        item(key = "purchase_checkin_bar") {
+            PurchaseCheckInBar(
+                purchaseCount = uiState.purchases.size,
+                onRegisterManualPurchase = onRegisterManualPurchase,
+                onOpenPurchaseHistory = onOpenPurchaseHistory
+            )
+        }
+
         // 2. PRIORITY SECTION: Local Nearby Clothing Stores
         item(key = "local_header") {
             LocalStoresSectionHeader(
@@ -315,8 +369,12 @@ private fun ShopDiscoveryContent(
                 independentCount = uiState.independentCount,
                 selectedCategory = uiState.selectedCategoryFilter,
                 onlyIndependentLocal = uiState.onlyIndependentLocal,
+                activeDataSource = uiState.activeDataSource,
+                hasGooglePlacesKey = uiState.hasGooglePlacesKey,
+                fallbackNote = uiState.dataSourceFallbackNote,
                 onSelectCategory = onSelectCategory,
-                onToggleIndependentOnly = onToggleIndependentOnly
+                onToggleIndependentOnly = onToggleIndependentOnly,
+                onOpenGooglePlacesDialog = onOpenGooglePlacesDialog
             )
         }
 
@@ -349,7 +407,8 @@ private fun ShopDiscoveryContent(
                             onOpenUrl(
                                 StoreQueryMatcher.buildGoogleMapsNearbySearchUrl(
                                     uiState.activeQuery,
-                                    uiState.userLocation
+                                    uiState.userLocation,
+                                    uiState.selectedCategoryFilter
                                 )
                             )
                         }
@@ -363,13 +422,16 @@ private fun ShopDiscoveryContent(
                         activeQuery = uiState.activeQuery,
                         radiusMeters = uiState.radiusMeters,
                         onlyIndependentLocal = uiState.onlyIndependentLocal,
+                        activeDataSource = uiState.activeDataSource,
                         onDisableIndependentFilter = onToggleIndependentOnly,
                         onChangeLocationOrRadius = onOpenLocationDialog,
+                        onOpenGooglePlacesDialog = onOpenGooglePlacesDialog,
                         onOpenMaps = {
                             onOpenUrl(
                                 StoreQueryMatcher.buildGoogleMapsNearbySearchUrl(
                                     uiState.activeQuery,
-                                    uiState.userLocation
+                                    uiState.userLocation,
+                                    uiState.selectedCategoryFilter
                                 )
                             )
                         }
@@ -383,6 +445,7 @@ private fun ShopDiscoveryContent(
                         store = store,
                         onDirectionsClick = { onOpenUrl(store.mapsUrl) },
                         onWebsiteClick = { store.website?.let(onOpenUrl) },
+                        onRegisterPurchaseClick = { onRegisterLocalPurchase(store) },
                         onSaveWishlistClick = { onSaveLocalStore(store) }
                     )
                 }
@@ -503,6 +566,7 @@ private fun ShopDiscoveryContent(
                         option = option,
                         activeQuery = uiState.activeQuery,
                         onOpenStore = { onOpenUrl(option.searchUrl) },
+                        onRegisterPurchase = { onRegisterOnlinePurchase(option) },
                         onSaveToWishlist = { onSaveOnlineOption(option) },
                         modifier = Modifier.weight(1f)
                     )
@@ -755,8 +819,12 @@ private fun LocalStoresSectionHeader(
     independentCount: Int,
     selectedCategory: ShopSearchCategory,
     onlyIndependentLocal: Boolean,
+    activeDataSource: StoreDataSource,
+    hasGooglePlacesKey: Boolean,
+    fallbackNote: String?,
     onSelectCategory: (ShopSearchCategory) -> Unit,
-    onToggleIndependentOnly: () -> Unit
+    onToggleIndependentOnly: () -> Unit,
+    onOpenGooglePlacesDialog: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -805,6 +873,67 @@ private fun LocalStoresSectionHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        // Data source transparency bar (Google Maps Places vs OpenStreetMap)
+        Surface(
+            onClick = onOpenGooglePlacesDialog,
+            shape = RoundedCornerShape(14.dp),
+            color = if (activeDataSource == StoreDataSource.GOOGLE_PLACES) {
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            },
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (activeDataSource == StoreDataSource.GOOGLE_PLACES) Icons.Default.Map else Icons.Default.Key,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (activeDataSource == StoreDataSource.GOOGLE_PLACES) {
+                            "Fuente: Google Maps (resultados en vivo)"
+                        } else if (hasGooglePlacesKey) {
+                            "Fuente: OpenStreetMap (revisa clave Google Maps)"
+                        } else {
+                            "Fuente: OpenStreetMap · Conecta Google Maps para más tiendas"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (hasGooglePlacesKey) "Ajustar" else "Conectar",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+
+        if (!fallbackNote.isNullOrBlank()) {
+            Text(
+                text = fallbackNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
         }
 
         // Category & Local Commerce Filter Ribbon
@@ -1047,8 +1176,10 @@ private fun LocalStoresEmptyCard(
     activeQuery: String,
     radiusMeters: Int,
     onlyIndependentLocal: Boolean,
+    activeDataSource: StoreDataSource,
     onDisableIndependentFilter: () -> Unit,
     onChangeLocationOrRadius: () -> Unit,
+    onOpenGooglePlacesDialog: () -> Unit,
     onOpenMaps: () -> Unit
 ) {
     Card(
@@ -1065,19 +1196,30 @@ private fun LocalStoresEmptyCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "No aparecen comercios mapeados en ${radiusMeters / 1000} km",
+                text = "Sin tiendas de esta categoría en ${radiusMeters / 1000} km (${activeDataSource.label})",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = if (onlyIndependentLocal) {
-                    "Prueba desactivar el filtro 'Solo comercio local', ampliar el radio de búsqueda o buscar directamente en Google Maps."
-                } else {
-                    "Amplía el radio de búsqueda o abre Google Maps para ver todas las tiendas${if (activeQuery.isNotBlank()) " con \"$activeQuery\"" else ""} en tu zona."
+                text = when {
+                    onlyIndependentLocal ->
+                        "Prueba desactivar el filtro 'Solo comercio local', ampliar el radio o buscar directamente en Google Maps."
+                    activeDataSource == StoreDataSource.OPEN_STREET_MAP ->
+                        "OpenStreetMap no tiene registradas todas las tiendas locales de cada barrio. Abre Google Maps directamente o conecta tu clave gratuita de Google Places para ver exactamente los mismos comercios que en Google Maps."
+                    else ->
+                        "Amplía el radio de búsqueda o abre Google Maps para explorar más tiendas${if (activeQuery.isNotBlank()) " con \"$activeQuery\"" else ""} en tu zona."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onOpenMaps,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ver en Google Maps")
+                }
                 if (onlyIndependentLocal) {
                     FilledTonalButton(
                         onClick = onDisableIndependentFilter,
@@ -1086,20 +1228,22 @@ private fun LocalStoresEmptyCard(
                         Text("Ver todas")
                     }
                 } else {
-                    FilledTonalButton(
+                    OutlinedButton(
                         onClick = onChangeLocationOrRadius,
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("Ampliar radio")
                     }
                 }
-                OutlinedButton(
-                    onClick = onOpenMaps,
-                    shape = RoundedCornerShape(12.dp)
+            }
+            if (activeDataSource == StoreDataSource.OPEN_STREET_MAP) {
+                TextButton(
+                    onClick = onOpenGooglePlacesDialog,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                 ) {
-                    Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Abrir Maps")
+                    Text("Conectar resultados en vivo de Google Maps")
                 }
             }
         }
@@ -1111,6 +1255,7 @@ private fun LocalStoreCard(
     store: LocalStoreResult,
     onDirectionsClick: () -> Unit,
     onWebsiteClick: () -> Unit,
+    onRegisterPurchaseClick: () -> Unit,
     onSaveWishlistClick: () -> Unit
 ) {
     val storeIcon: ImageVector = when (store.osmShopType.lowercase()) {
@@ -1256,77 +1401,138 @@ private fun LocalStoreCard(
                     )
                 }
 
-                if (!store.openingHours.isNullOrBlank()) {
+                if (!store.openingHours.isNullOrBlank() || store.rating != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = store.openingHours,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (store.rating != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFB300),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                val ratingText = buildString {
+                                    append(String.format(java.util.Locale.US, "%.1f", store.rating))
+                                    if (store.reviewCount != null && store.reviewCount > 0) {
+                                        append(" (${store.reviewCount})")
+                                    }
+                                }
+                                Text(
+                                    text = ratingText,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        if (!store.openingHours.isNullOrBlank()) {
+                            val hoursColor = when (store.isOpenNow) {
+                                true -> Color(0xFF2E7D32)
+                                false -> MaterialTheme.colorScheme.error
+                                null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    tint = hoursColor,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = store.openingHours,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (store.isOpenNow != null) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = hoursColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilledTonalButton(
-                    onClick = onDirectionsClick,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = "Cómo llegar a ${store.name}" }
+            // Action Buttons (Primary: Cómo llegar + Compré aquí -> guardar en armario)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Directions,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cómo llegar", fontWeight = FontWeight.Bold)
+                    FilledTonalButton(
+                        onClick = onDirectionsClick,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Cómo llegar a ${store.name}" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Directions,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Cómo llegar", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Button(
+                        onClick = onRegisterPurchaseClick,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Registrar compra en ${store.name}" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Checkroom,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Compré aquí", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = onSaveWishlistClick,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BookmarkAdd,
+                            contentDescription = "Guardar ${store.name} en Lista de Deseos",
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
 
                 if (!store.website.isNullOrBlank()) {
                     OutlinedButton(
                         onClick = onWebsiteClick,
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.semantics { contentDescription = "Abrir web de ${store.name}" }
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Abrir web de ${store.name}" }
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Web")
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Visitar web oficial", style = MaterialTheme.typography.labelMedium)
                     }
-                }
-
-                FilledTonalIconButton(
-                    onClick = onSaveWishlistClick,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.BookmarkAdd,
-                        contentDescription = "Guardar ${store.name} en Lista de Deseos",
-                        modifier = Modifier.size(19.dp)
-                    )
                 }
             }
         }
@@ -1394,10 +1600,113 @@ private fun MapsExploreBanner(
 }
 
 @Composable
+private fun PurchaseCheckInBar(
+    purchaseCount: Int,
+    onRegisterManualPurchase: () -> Unit,
+    onOpenPurchaseHistory: () -> Unit
+) {
+    ElevatedCard(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.34f)
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AddShoppingCart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "¿Fuiste de compras?",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = "Registra qué compraste en una tienda local u online y guárdalo al instante en tu armario",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onRegisterManualPurchase,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1.25f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Checkroom,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Registrar compra",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenPurchaseHistory,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (purchaseCount > 0) "Historial ($purchaseCount)" else "Historial",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun OnlineStoreCard(
     option: OnlineStoreOption,
     activeQuery: String,
     onOpenStore: () -> Unit,
+    onRegisterPurchase: () -> Unit,
     onSaveToWishlist: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1416,7 +1725,7 @@ private fun OnlineStoreCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1480,32 +1789,62 @@ private fun OnlineStoreCard(
                 )
             }
 
-            Surface(
-                onClick = onOpenStore,
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    onClick = onOpenStore,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = if (activeQuery.isNotBlank()) "Ver resultados" else "Explorar web",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (activeQuery.isNotBlank()) "Ver resultados" else "Explorar web",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onRegisterPurchase,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Checkroom,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Compré aquí",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
                 }
             }
         }
@@ -1654,6 +1993,70 @@ private fun LocationAndRadiusDialog(
     )
 }
 
+@Composable
+private fun GooglePlacesKeyDialog(
+    currentKey: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var apiKeyInput by remember(currentKey) { mutableStateOf(currentKey) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Map,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Conectar Google Maps (Places API)",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Por defecto MyOutfit usa OpenStreetMap (gratis), pero algunos comercios locales solo aparecen en Google Maps. Si pegas tu clave de Google Places API (New), verás exactamente los mismos comercios, estrellas y horarios que en Google Maps (manteniendo la prioridad local).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    label = { Text("Google Places API Key") },
+                    placeholder = { Text("AIzaSy...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    text = "Cómo conseguirla: Google Cloud Console → Habilitar 'Places API (New)' → Credenciales → Crear clave de API (incluye capa gratuita mensual).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(apiKeyInput) },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (apiKeyInput.isBlank()) "Usar OpenStreetMap" else "Guardar y activar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
 private fun openExternalUrl(context: Context, url: String) {
     try {
         val intent = Intent(Intent.ACTION_VIEW, url.toUri())
@@ -1674,6 +2077,8 @@ private fun ShopDiscoveryContentPreview() {
                     activeQuery = "Botas negras",
                     detectedCategory = ShopSearchCategory.FOOTWEAR,
                     selectedCategoryFilter = ShopSearchCategory.FOOTWEAR,
+                    activeDataSource = StoreDataSource.GOOGLE_PLACES,
+                    googlePlacesApiKey = "demo",
                     userLocation = UserLocation(40.4168, -3.7038, "Malasaña, Madrid", isGps = true),
                     localStores = listOf(
                         LocalStoreResult(
@@ -1686,11 +2091,15 @@ private fun ShopDiscoveryContentPreview() {
                             distanceMeters = 280,
                             latitude = 40.42,
                             longitude = -3.70,
-                            openingHours = "Mo-Sa 10:00-20:30",
+                            openingHours = "Abierto ahora",
                             website = "https://example.com",
                             relevanceScore = 98,
                             matchReason = "Comercio local especializado ideal para \"Botas negras\"",
-                            mapsUrl = "https://maps.google.com"
+                            mapsUrl = "https://maps.google.com",
+                            rating = 4.8,
+                            reviewCount = 142,
+                            isOpenNow = true,
+                            dataSource = StoreDataSource.GOOGLE_PLACES
                         ),
                         LocalStoreResult(
                             id = "2",
@@ -1720,10 +2129,15 @@ private fun ShopDiscoveryContentPreview() {
                 onToggleIndependentOnly = {},
                 onRequestGps = {},
                 onOpenLocationDialog = {},
+                onOpenGooglePlacesDialog = {},
                 onRetryLocal = {},
                 onOpenUrl = {},
                 onSaveLocalStore = {},
-                onSaveOnlineOption = {}
+                onSaveOnlineOption = {},
+                onRegisterLocalPurchase = {},
+                onRegisterOnlinePurchase = {},
+                onRegisterManualPurchase = {},
+                onOpenPurchaseHistory = {}
             )
         }
     }

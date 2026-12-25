@@ -3,14 +3,14 @@
 [![Autor](https://img.shields.io/badge/Autor-Joel%20Molina%20(@mulineee21)-8b5cf6?style=for-the-badge&logo=github)](https://github.com/mulineee21)
 [![Licencia](https://img.shields.io/badge/Licencia-GPL%20v3%20o%20superior-blue.svg?style=for-the-badge)](LICENSE)
 [![Sitio Web Oficial](https://img.shields.io/badge/Web%20Oficial-mulineee21.github.io%2Fmyoutfit--web-ec4899?style=for-the-badge)](https://mulineee21.github.io/myoutfit-web/)
-[![Release Oficial](https://img.shields.io/badge/Release-v2.0-emerald.svg?style=for-the-badge&logo=android)](https://github.com/mulineee21/MyOutfit/releases/tag/v2.0)
+[![Release Oficial](https://img.shields.io/badge/Release-v2.2.0-emerald.svg?style=for-the-badge&logo=android)](https://github.com/mulineee21/MyOutfit/releases/tag/v2.2.0)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7f52ff?style=for-the-badge&logo=kotlin)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20M3-4285f4?style=for-the-badge&logo=android)](https://developer.android.com/jetpack/compose)
 
-> **MyOutfit** es una aplicación moderna y nativa para Android creada por **Joel Molina**, desarrollada en **Kotlin** y **Jetpack Compose**. Integra la Inteligencia Artificial de **Google Gemini** para recomendarte qué ropa ponerte cada día, autocategorizar tus prendas, organizar tu **Lista de Deseos**, y en su **versión 2.0** estrena una **Red Social Efímera de Outfits 24h** con total **cumplimiento normativo europeo (RGPD y DSA)**.
+> **MyOutfit** es una aplicación moderna y nativa para Android creada por **Joel Molina**, desarrollada en **Kotlin** y **Jetpack Compose**. Integra la Inteligencia Artificial de **Google Gemini** para recomendarte qué ropa ponerte cada día, autocategorizar tus prendas, organizar tu **Lista de Deseos**, descubrir **comercios locales cercanos y tiendas online** (con registro de compras y guardado automático en el armario), y disfrutar de la **Red Social Efímera de Outfits 24h** con total **cumplimiento normativo europeo (RGPD y DSA)**.
 
 🌐 **Sitio Web Oficial & Demo:** [https://mulineee21.github.io/myoutfit-web/](https://mulineee21.github.io/myoutfit-web/)  
-📦 **Descarga Directa de APK (v2.0):** [MyOutfit-JoelMolina-v2.0.apk](https://github.com/mulineee21/MyOutfit/releases/download/v2.0/MyOutfit-JoelMolina-v2.0.apk)
+📦 **Descarga Directa de APK (v2.2.0):** [MyOutfit-JoelMolina-v2.2.0.apk](https://github.com/mulineee21/MyOutfit/releases/download/v2.2.0/MyOutfit-JoelMolina-v2.2.0.apk)
 
 ---
 
