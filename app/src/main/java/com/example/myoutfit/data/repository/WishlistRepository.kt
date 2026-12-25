@@ -58,11 +58,14 @@ class WishlistRepositoryImpl(
         color: String,
         deleteFromWishlist: Boolean
     ): ClothingItem = withContext(Dispatchers.IO) {
-        // If image is a remote URL, download and save locally
-        val localImagePath = if (item.imageUrl.isNotBlank()) {
-            ImageStorageManager.saveRemoteUrl(context, item.imageUrl, "clothing") ?: item.imageUrl
-        } else {
-            ""
+        // If image is a remote URL, download and save locally; if already local, reuse it directly
+        val localImagePath = when {
+            item.imageUrl.isBlank() -> ""
+            item.imageUrl.startsWith("http://", ignoreCase = true) ||
+                item.imageUrl.startsWith("https://", ignoreCase = true) -> {
+                ImageStorageManager.saveRemoteUrl(context, item.imageUrl, "clothing") ?: item.imageUrl
+            }
+            else -> item.imageUrl
         }
 
         val clothingItem = ClothingItem(
